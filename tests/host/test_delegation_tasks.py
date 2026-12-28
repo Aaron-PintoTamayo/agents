@@ -2516,3 +2516,59 @@ async def test_a_streamed_answer_is_saved_whole_without_a_write_for_each_chunk(p
         assert "".join(part.text or "" for part in artifacts[0].parts) == "".join(words)
         # the request, the task, the chunks as one update, the last chunk and the outcome
         assert len(remote.events) == 5
+
+
+# Catches: a result nobody told, because the reply that reports it only called a tool (a provider
+# may not enforce `tool_choice="none"`), a report repeated without end, or one told twice.
+@pytest.mark.parametrize("scenario", ["once", "always", "words"])
+async def test_a_report_that_only_calls_a_tool_is_made_once_more(peer: Peer, scenario: str) -> None:
+    ready = asyncio.Event()
+
+    def events(message: dict[str, Any]) -> list[dict[str, Any] | asyncio.Event]:
+        [working] = travel_task(message, "waiver", "")
+        working["task"]["status"] = {"state": "TASK_STATE_WORKING"}
+        return [working, ready, *travel_task(message, "waiver", "Refused.", completed=True)]
+
+    peer.events = events
+    reports: list[str] = []
+
+    def desk(history: ChatContext) -> str | FunctionToolCall | list[Any]:
+        instruction = last_input(history) or ""
+        if not any(item.type == "function_call" for item in history.items):
+            return ["I'm asking.", tool_call("travel", request="Ask for a waiver")]
+        if latest_human(history) == "Any news?":
+            return "Anything else?"
+        if not ready.is_set():
+            return ""
+        reports.append(instruction)
+        call = tool_call("travel", request="Ask again")
+        if scenario == "words":
+            return ["It was refused.", call]
+        return call if scenario == "always" or len(reports) == 1 else "It was refused."
+
+    async with VoiceSession(
+        context=ContextStore().bind(), vad=None, delegation=DelegationOptions(routing_model=None)
+    ) as session:
+        await session.start(
+            Agent(
+                name="desk",
+                instructions="Help with travel.",
+                tools=[RemoteAgent(peer.url, name="travel").as_tool()],
+                llm=FakeLLM(desk),
+            )
+        )
+        await session.generate_reply(user_input="Get me a waiver")
+        await session.wait_for_idle()
+        ready.set()
+        await until(lambda: bool(reports), "the result was not reported")
+        await asyncio.sleep(0.05)
+        await session.wait_for_idle()
+        told_alone = said(session, "It was refused.")
+        await session.generate_reply(user_input="Any news?")
+
+    assert ["nothing was sent" in report and "Refused." in report for report in reports] == (
+        [False] if scenario == "words" else [False, True]
+    )
+    assert told_alone is (scenario != "always")
+    assert said(session, "Anything else?")
+    assert len(peer.messages) == 1, "a call of a report reply was sent"
