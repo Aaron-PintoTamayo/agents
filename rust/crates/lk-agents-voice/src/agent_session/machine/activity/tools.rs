@@ -793,9 +793,10 @@ impl VoiceDriver {
         if again {
             text = format!("{text}\n{ONLY_CALLED}");
         }
-        // A realtime server may not hold a result, or may keep the output its call first had. A
-        // model that did not tell the results needs to see which they are, or it invents them.
-        if self.activity.realtime().is_some() || again {
+        // A realtime server may not hold a result, or may keep the output its call first had. Once a
+        // newer message follows a result, a model asked to tell it can miss it: it requests the
+        // work again instead, or invents what it found.
+        if self.activity.realtime().is_some() || again || !at_tail {
             let results: Vec<_> = batch
                 .0
                 .iter()

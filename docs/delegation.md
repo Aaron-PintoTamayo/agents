@@ -753,9 +753,10 @@ result count as heard. After responding to the interruption, the frontend convey
 missing information concisely, without automatically replaying the whole announcement. If the
 person explicitly defers it, the application's policy governs returning to it.
 
-No tools run in a reply that reports results. If the model only calls a tool there, the person
-hears nothing, so a voice session makes the reply once more, with the results in the request.
-There is no third try: the results stay on their calls in the history.
+No tools run in a reply that reports results. If a newer message follows a result, the request
+for that reply also ends with the result. If the model still only calls a tool, the person hears
+nothing, so a voice session makes the reply once more. There is no third try: the results stay
+on their calls in the history.
 
 History records only delivered words. Business actions are never repeated to reproduce an
 announcement. Exact output retains the [delivery outcomes](#progress-and-exact-output) of

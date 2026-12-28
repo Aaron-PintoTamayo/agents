@@ -290,6 +290,21 @@ fn a_pipeline_request_holds_a_result_once() {
     assert_eq!(request.matches("Table at seven.").count(), 1, "{request}");
 }
 
+/// Once a newer message follows a result, the request that tells it ends with it too.
+#[test]
+fn a_result_with_a_newer_message_is_also_at_the_end_of_the_request() {
+    let mut driver = delegating(&["a"]);
+    driver.claim_user_turn(Ts::ZERO);
+    finish(&mut driver, "a", value("Table at seven.", false));
+    say(&mut driver, "after", "I'm still checking.");
+    driver.release_user_turn(Ts::ZERO);
+    let requests = replies(&mut driver);
+    let [request] = requests.as_slice() else { panic!("one reply: {requests:?}") };
+    let (_, end) = request.split_once("New results arrived").expect("the instruction");
+    assert!(end.contains("Table at seven."), "{request}");
+    assert_eq!(request.matches("Table at seven.").count(), 2, "{request}");
+}
+
 /// What the one command that tells pending results asks of a realtime server.
 fn asked_of_server(driver: &mut VoiceDriver) -> String {
     let render = driver.handle(None, NOW).into_iter().find_map(|effect| match effect {
